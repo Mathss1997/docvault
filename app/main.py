@@ -596,9 +596,12 @@ async def upload_scanner(
     tipo:     str = Form(...),
     caminho:  str = Form(""),
     token:    str = Form(""),
+    anexar_a: str = Form(""),
 ):
     """
     Endpoint chamado pelo Scanner Agent local.
+    Se 'anexar_a' vier preenchido (nome de um PDF existente na mesma pasta),
+    as páginas digitalizadas são adicionadas ao final desse documento.
     Recebe o PDF digitalizado e salva no Supabase + banco.
     Protegido por token compartilhado (env SCANNER_TOKEN).
     """
@@ -617,6 +620,23 @@ async def upload_scanner(
 
     if not tipo:
         raise HTTPException(400, "Tipo é obrigatório")
+
+    # ── Modo "adicionar páginas" a um documento existente ───────────
+    anexar_a = (anexar_a or "").strip()
+    if anexar_a:
+        resultado = anexar_paginas_pdf(tipo, caminho, anexar_a, conteudo)
+        registrar_log(
+            "scanner", "ADD_PAGES",
+            detalhe=f"{anexar_a} (+{resultado['adicionadas']} pág., total {resultado['total']})",
+            contexto=f"{tipo}/{caminho}" if caminho else tipo,
+            ip=get_ip(request),
+        )
+        log.info("Scanner anexou %s pág. em %s", resultado["adicionadas"], anexar_a)
+        return JSONResponse(content={
+            "ok": True,
+            "mensagem": f"{resultado['adicionadas']} página(s) adicionada(s) a '{anexar_a}'.",
+            **resultado,
+        })
 
     # ── Upload no Supabase ──────────────────────────────────────────
     path_supabase = build_storage_path(tipo, caminho, file.filename)
@@ -653,6 +673,119 @@ async def upload_scanner(
 
     log.info("Scanner upload: %s -> %s", file.filename, path_supabase)
     return JSONResponse(content={"ok": True, "mensagem": f"Arquivo '{file.filename}' salvo com sucesso."})
+
+
+# ─────────────────────────────────────────────
+# ADICIONAR PÁGINAS A UM PDF EXISTENTE
+# ─────────────────────────────────────────────
+def _pdf_tem_assinatura(reader) -> bool:
+    """True se o PDF tiver algum campo de assinatura digital preenchido."""
+    try:
+        campos = reader.get_fields() or {}
+    except Exception:
+        return False
+    for campo in campos.values():
+        if campo.get("/FT") == "/Sig" and campo.get("/V") is not None:
+            return True
+    return False
+
+
+def anexar_paginas_pdf(tipo: str, caminho: str, nome: str, novas_paginas: bytes) -> dict:
+    """
+    Junta as páginas de 'novas_paginas' (PDF) no final do PDF 'nome'.
+    Recusa documentos assinados, porque a mudança invalidaria a assinatura.
+    """
+    import io
+    from pypdf import PdfReader, PdfWriter
+
+    caminho = (caminho or "").strip("/")
+    if not nome.lower().endswith(".pdf"):
+        raise HTTPException(400, "Só é possível adicionar páginas a documentos PDF")
+
+    db = SessionLocal()
+    try:
+        doc = db.query(Documento).filter(
+            Documento.nome == nome,
+            Documento.categoria == tipo,
+            Documento.caminho == caminho,
+        ).first()
+        assinado_no_banco = bool(doc and doc.assinado == "sim")
+    finally:
+        db.close()
+    if assinado_no_banco:
+        raise HTTPException(409, "Documento assinado digitalmente: não é possível adicionar páginas")
+
+    path_supabase = build_storage_path(tipo, caminho, nome)
+    try:
+        original = supabase.storage.from_("documentos").download(path_supabase)
+    except Exception as e:
+        log.error("Erro ao baixar %s para anexar: %s", path_supabase, e)
+        raise HTTPException(404, "Documento original não encontrado")
+
+    try:
+        leitor_original = PdfReader(io.BytesIO(original))
+    except Exception:
+        raise HTTPException(422, "O documento original não é um PDF válido")
+    if _pdf_tem_assinatura(leitor_original):
+        raise HTTPException(409, "Documento assinado digitalmente: não é possível adicionar páginas")
+
+    try:
+        leitor_novo = PdfReader(io.BytesIO(novas_paginas))
+        qtd_novas = len(leitor_novo.pages)
+    except Exception:
+        raise HTTPException(422, "O arquivo enviado não é um PDF válido")
+    if qtd_novas == 0:
+        raise HTTPException(400, "O arquivo enviado não tem páginas")
+
+    writer = PdfWriter()
+    writer.append(leitor_original)
+    writer.append(leitor_novo)
+    saida = io.BytesIO()
+    writer.write(saida)
+    resultado_pdf = saida.getvalue()
+    total = len(leitor_original.pages) + qtd_novas
+
+    opcoes = {"content-type": "application/pdf"}
+    try:
+        supabase.storage.from_("documentos").update(
+            path=path_supabase, file=resultado_pdf, file_options=opcoes)
+    except Exception as e_update:
+        # Sem apagar o original: tenta sobrescrever com upsert.
+        try:
+            supabase.storage.from_("documentos").upload(
+                path=path_supabase, file=resultado_pdf,
+                file_options={**opcoes, "upsert": "true"})
+        except Exception as e:
+            log.error("Erro ao salvar %s com páginas novas: %s / %s", path_supabase, e_update, e)
+            raise HTTPException(500, f"Erro ao salvar o documento: {e}")
+
+    return {"adicionadas": qtd_novas, "total": total}
+
+
+@app.post("/anexar_paginas")
+async def anexar_paginas(
+    request: Request,
+    tipo:    str        = Form(...),
+    caminho: str        = Form(""),
+    nome:    str        = Form(...),
+    file:    UploadFile = File(...),
+):
+    """Adiciona as páginas de um PDF enviado pelo navegador ao final de um documento."""
+    user = current_user(request)
+    conteudo = await file.read()
+    if not (file.filename or "").lower().endswith(".pdf"):
+        raise HTTPException(400, "Envie um arquivo PDF")
+    validate_file(file.filename, len(conteudo))
+
+    resultado = anexar_paginas_pdf(tipo, caminho, nome, conteudo)
+    caminho = (caminho or "").strip("/")
+    registrar_log(
+        user["username"], "ADD_PAGES",
+        detalhe=f"{nome} (+{resultado['adicionadas']} pág., total {resultado['total']})",
+        contexto=f"{tipo}/{caminho}" if caminho else tipo,
+        ip=get_ip(request),
+    )
+    return {"ok": True, **resultado}
 
 
 @app.delete("/excluir_pasta")

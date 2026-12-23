@@ -590,6 +590,15 @@ textarea.finput{resize:vertical;min-height:72px;line-height:1.5;}
 /* SIGN BUTTON */
 .m-btn-sign{background:#0F2D1A;color:#4ADE80;}
 .m-btn-sign:hover{background:#15803D;color:#fff;}
+.m-btn-pages{background:#0B2A2E;color:#2DD4BF;}
+.m-btn-pages:hover{background:#0D9488;color:#fff;}
+.m-btn-pages:disabled{opacity:.45;cursor:not-allowed;background:#0B2A2E;color:#2DD4BF;}
+.addpg-opt{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:14px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface-2);color:var(--text);font-family:inherit;cursor:pointer;transition:all var(--t);}
+.addpg-opt:hover:not(:disabled){border-color:#0D9488;background:var(--accent-soft);}
+.addpg-opt:disabled{opacity:.5;cursor:not-allowed;}
+.addpg-ico{font-size:24px;flex-shrink:0;}
+.addpg-tt{font-size:13.5px;font-weight:600;}
+.addpg-sb{font-size:12px;color:var(--text-3);margin-top:2px;}
 .sign-badge{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:600;padding:2px 7px;border-radius:99px;background:var(--green-soft);color:var(--green);white-space:nowrap;}
 
 /* SCANNER BUTTON */
@@ -1004,6 +1013,7 @@ textarea.finput{resize:vertical;min-height:72px;line-height:1.5;}
       <span class="modal-fn" id="modalFn">—</span>
       <div class="modal-acts">
         <button class="m-btn m-btn-sign" id="btnSign" onclick="abrirModalAssinatura()" title="Assinar digitalmente">✍ Assinar</button>
+        <button class="m-btn m-btn-pages" id="btnAddPages" onclick="abrirModalAddPaginas()" title="Adicionar páginas ao final deste documento">＋ Páginas</button>
         <button class="m-btn m-btn-idx" id="btnToggleIdx" onclick="toggleIdxPanel()">⊛ Indexar</button>
         <button class="m-btn m-btn-ghost" id="btnDownload">⬇ Baixar</button>
         <button class="m-btn m-btn-close" onclick="closeModal()">✕</button>
@@ -1058,11 +1068,37 @@ textarea.finput{resize:vertical;min-height:72px;line-height:1.5;}
 </div>
 
 <!-- MODAL SCANNER -->
+<!-- MODAL ADICIONAR PÁGINAS -->
+<div class="sidx-ov" id="addPagesModal">
+  <div class="sidx-box" style="max-width:440px;">
+    <div class="sidx-hd">
+      <div>
+        <div class="sidx-title">＋ Adicionar páginas</div>
+        <div style="font-size:12px;color:var(--text-3);margin-top:2px;" id="addPgDoc">—</div>
+      </div>
+      <button class="icon-btn" onclick="fecharModalAddPaginas()">✕</button>
+    </div>
+    <div class="sidx-body" style="gap:10px;">
+      <div style="font-size:12.5px;color:var(--text-2);">As páginas novas entram <b>no final</b> do documento. Use quando a digitalização parou no meio, por exemplo se o papel enroscou.</div>
+      <button class="addpg-opt" id="addPgScan" onclick="addPaginasScanner()">
+        <span class="addpg-ico">📠</span>
+        <span><div class="addpg-tt">Digitalizar as páginas que faltam</div><div class="addpg-sb" id="addPgScanSub">Coloque só as páginas restantes no scanner.</div></span>
+      </button>
+      <button class="addpg-opt" id="addPgFile" onclick="document.getElementById('addPgInput').click()">
+        <span class="addpg-ico">📄</span>
+        <span><div class="addpg-tt">Enviar um PDF do computador</div><div class="addpg-sb">As páginas desse PDF são acrescentadas ao documento.</div></span>
+      </button>
+      <input type="file" id="addPgInput" accept=".pdf,application/pdf" style="display:none" onchange="addPaginasArquivo(this)">
+      <div id="addPgStatus" style="display:none;font-size:13px;text-align:center;padding:6px 0;"></div>
+    </div>
+  </div>
+</div>
+
 <div class="sidx-ov" id="scanModal">
   <div class="sidx-box" style="max-width:480px;">
     <div class="sidx-hd">
       <div>
-        <div class="sidx-title">📠 Digitalizar Documento</div>
+        <div class="sidx-title" id="scanTitle">📠 Digitalizar Documento</div>
         <div style="font-size:12px;color:var(--text-3);margin-top:2px;" id="scanAgentStatus">Verificando agente…</div>
       </div>
       <button class="icon-btn" onclick="fecharModalScanner()">✕</button>
@@ -1088,7 +1124,7 @@ textarea.finput{resize:vertical;min-height:72px;line-height:1.5;}
       </div>
 
       <!-- Nome do arquivo -->
-      <div class="fgroup">
+      <div class="fgroup" id="scanNomeGroup">
         <label class="flabel">Nome do arquivo (sem .pdf)</label>
         <input type="text" class="finput" id="scanNome" placeholder="ex: empenho_001_2024">
         <span style="font-size:11.5px;color:var(--text-3);margin-top:4px;">Deixe em branco para gerar nome automático com data/hora.</span>
@@ -1116,7 +1152,7 @@ textarea.finput{resize:vertical;min-height:72px;line-height:1.5;}
 
       <!-- Destino -->
       <div style="background:var(--accent-soft);border:1px solid var(--border);border-radius:var(--r-md);padding:12px 14px;">
-        <div style="font-size:11.5px;font-weight:600;color:var(--accent-text);margin-bottom:4px;">📂 Destino do arquivo</div>
+        <div style="font-size:11.5px;font-weight:600;color:var(--accent-text);margin-bottom:4px;" id="scanDestinoLabel">📂 Destino do arquivo</div>
         <div style="font-size:13px;" id="scanDestino">—</div>
       </div>
 
@@ -1350,6 +1386,7 @@ async function openFile(tipo,caminho,nome,docId){
     url=data.url;
   }catch(e){document.getElementById("pdfViewer").innerHTML=`<div class="pdf-load" style="color:#F87171">Erro: ${e.message}</div>`;return;}
   document.getElementById("btnDownload").onclick=()=>triggerDownload(url,nome);
+  atualizarBotaoAddPaginas(tipo,caminho,nome);
   const ext=nome.split(".").pop().toLowerCase();
   if(ext!=="pdf"){document.getElementById("pdfViewer").innerHTML=`<div style="display:flex;align-items:center;justify-content:center;height:100%"><img src="${url}" style="max-width:100%;max-height:100%;border-radius:8px;object-fit:contain"></div>`;return;}
   if(S.pdf.task)S.pdf.task.destroy();
@@ -1895,12 +1932,18 @@ async function verificarAgente(){
     const data = await res.json();
     const sc   = data.scanners || [];
     scannerOnline = true;
+    S.agenteAnexa = Array.isArray(data.recursos) && data.recursos.includes("anexar");
     dot.style.background = "#16A34A";
     if(sc.length > 0){
       text.textContent = `Scanner encontrado: ${sc[0].nome}`;
       sub.textContent  = `${sc.length} dispositivo(s) dispon\u00edvel(is)`;
       agSt.textContent = `Agente online \u00b7 ${sc[0].nome}`;
       btn.disabled = false;
+      if(S.scanAnexar && !S.agenteAnexa){
+        btn.disabled = true;
+        text.textContent = "Agente desatualizado";
+        sub.textContent  = "Atualize o agente do scanner para adicionar páginas. Por enquanto, use 'Enviar um PDF'.";
+      }
 
       // Popula seletor de scanners
       const selWrap = document.getElementById("scanSelectorWrap");
@@ -1929,15 +1972,30 @@ async function verificarAgente(){
   }
 }
 
-function abrirModalScanner(){
+function abrirModalScanner(anexar){
   const modal   = document.getElementById("scanModal");
   const destino = document.getElementById("scanDestino");
   const nome    = document.getElementById("scanNome");
   const prog    = document.getElementById("scanProgressArea");
 
-  // Mostra destino atual do explorador
-  const cam = S.exp.caminho ? S.exp.caminho : "(raiz)";
-  destino.textContent = `${S.exp.tipo} / ${cam}`;
+  // anexar = {tipo, caminho, nome} → adiciona páginas a um documento existente
+  S.scanAnexar = (anexar && anexar.nome) ? anexar : null;
+  const btnIni = document.getElementById("btnIniciarScan");
+  if(S.scanAnexar){
+    document.getElementById("scanTitle").textContent = "📠 Digitalizar páginas restantes";
+    document.getElementById("scanDestinoLabel").textContent = "📑 Adicionar ao final de";
+    document.getElementById("scanNomeGroup").style.display = "none";
+    destino.textContent = S.scanAnexar.nome;
+    btnIni.innerHTML = "📠 Digitalizar e adicionar";
+  } else {
+    document.getElementById("scanTitle").textContent = "📠 Digitalizar Documento";
+    document.getElementById("scanDestinoLabel").textContent = "📂 Destino do arquivo";
+    document.getElementById("scanNomeGroup").style.display = "";
+    // Mostra destino atual do explorador
+    const cam = S.exp.caminho ? S.exp.caminho : "(raiz)";
+    destino.textContent = `${S.exp.tipo} / ${cam}`;
+    btnIni.innerHTML = "📠 Iniciar digitalização";
+  }
 
   // Reset
   nome.value = "";
@@ -1958,6 +2016,81 @@ document.getElementById("scanModal").addEventListener("click",e=>{
   if(e.target===document.getElementById("scanModal")) fecharModalScanner();
 });
 
+/* ══ ADICIONAR PÁGINAS ══ */
+async function atualizarBotaoAddPaginas(tipo,caminho,nome){
+  const btn = document.getElementById("btnAddPages");
+  const ehPdf = nome.toLowerCase().endsWith(".pdf");
+  btn.style.display = ehPdf ? "" : "none";
+  btn.disabled = false;
+  btn.title = "Adicionar páginas ao final deste documento";
+  if(!ehPdf) return;
+  try{
+    const p = new URLSearchParams({tipo, caminho: caminho||"", nome});
+    const r = await fetch(`/verificar-assinatura?${p}`, {headers:{"X-Requested-With":"XMLHttpRequest"}}).then(r=>r.json());
+    if(r.assinado && S.pdf.nome === nome){
+      btn.disabled = true;
+      btn.title = "Documento assinado digitalmente: não é possível adicionar páginas";
+    }
+  }catch(e){}
+}
+
+function abrirModalAddPaginas(){
+  if(!S.pdf || !S.pdf.nome) return;
+  document.getElementById("addPgDoc").textContent = S.pdf.nome;
+  const st = document.getElementById("addPgStatus");
+  st.style.display = "none"; st.textContent = "";
+  document.getElementById("addPgScan").disabled = false;
+  document.getElementById("addPgFile").disabled = false;
+  document.getElementById("addPgInput").value = "";
+  document.getElementById("addPagesModal").classList.add("open");
+}
+function fecharModalAddPaginas(){
+  document.getElementById("addPagesModal").classList.remove("open");
+}
+document.getElementById("addPagesModal").addEventListener("click",e=>{
+  if(e.target===document.getElementById("addPagesModal")) fecharModalAddPaginas();
+});
+
+function addPaginasScanner(){
+  const alvo = {tipo: S.pdf.tipo, caminho: S.pdf.caminho||"", nome: S.pdf.nome};
+  fecharModalAddPaginas();
+  closeModal();
+  abrirModalScanner(alvo);
+}
+
+async function addPaginasArquivo(input){
+  const file = input.files && input.files[0];
+  if(!file) return;
+  if(!file.name.toLowerCase().endsWith(".pdf")){ toast("warn","Envie um arquivo PDF"); input.value=""; return; }
+  const alvo = {tipo: S.pdf.tipo, caminho: S.pdf.caminho||"", nome: S.pdf.nome};
+  const st = document.getElementById("addPgStatus");
+  st.style.display = "block"; st.style.color = "var(--text-2)";
+  st.innerHTML = `<span class="spin"></span> Adicionando páginas de <b>${file.name}</b>…`;
+  document.getElementById("addPgScan").disabled = true;
+  document.getElementById("addPgFile").disabled = true;
+  const fd = new FormData();
+  fd.append("tipo", alvo.tipo); fd.append("caminho", alvo.caminho);
+  fd.append("nome", alvo.nome); fd.append("file", file);
+  try{
+    const r = await fetch("/anexar_paginas", {method:"POST", body:fd, headers:{"X-Requested-With":"XMLHttpRequest"}});
+    const data = await r.json();
+    if(data.ok){
+      toast("success", "Páginas adicionadas", `+${data.adicionadas} página(s) · total ${data.total}`);
+      fecharModalAddPaginas();
+      openFile(alvo.tipo, alvo.caminho, alvo.nome, null);
+    } else {
+      st.style.color = "#F87171"; st.textContent = data.erro || "Não foi possível adicionar as páginas.";
+      document.getElementById("addPgScan").disabled = false;
+      document.getElementById("addPgFile").disabled = false;
+    }
+  }catch(e){
+    st.style.color = "#F87171"; st.textContent = "Erro de conexão.";
+    document.getElementById("addPgScan").disabled = false;
+    document.getElementById("addPgFile").disabled = false;
+  }
+  input.value = "";
+}
+
 async function iniciarDigitalizacao(){
   const nome    = document.getElementById("scanNome").value.trim();
   const dpi     = document.getElementById("scanDpi").value;
@@ -1968,8 +2101,11 @@ async function iniciarDigitalizacao(){
   const pText   = document.getElementById("scanProgressText");
   const pSub    = document.getElementById("scanProgressSub");
 
+  const anexar = S.scanAnexar;
   // Nome automático se vazio
-  const nomeArquivo = nome
+  const nomeArquivo = anexar
+    ? `paginas_${new Date().toISOString().slice(0,19).replace(/[T:]/g,"-")}.pdf`
+    : nome
     ? (nome.endsWith(".pdf") ? nome : nome + ".pdf")
     : `scan_${new Date().toISOString().slice(0,19).replace(/[T:]/g,"-")}.pdf`;
 
@@ -2009,17 +2145,25 @@ async function iniciarDigitalizacao(){
       method: "POST",
       headers: {"Content-Type":"application/json"},
       body: JSON.stringify({
-        tipo:       S.exp.tipo,
-        caminho:    S.exp.caminho,
+        tipo:       anexar ? anexar.tipo    : S.exp.tipo,
+        caminho:    anexar ? anexar.caminho : S.exp.caminho,
         nome:       nomeArquivo,
         scanner_id: document.getElementById("scanSelector")?.value || "",
+        ...(anexar ? {anexar_a: anexar.nome} : {}),
       }),
     });
 
     clearInterval(msgTimer);
     const data = await res.json();
 
-    if(data.ok){
+    if(data.ok && anexar){
+      pIcon.textContent = "✅";
+      pText.textContent = "Páginas adicionadas!";
+      pSub.textContent  = data.mensagem || anexar.nome;
+      toast("success", "Páginas adicionadas", data.mensagem || anexar.nome);
+      S.scanAnexar = null;
+      setTimeout(()=>{ fecharModalScanner(); openFile(anexar.tipo, anexar.caminho, anexar.nome, null); }, 1500);
+    } else if(data.ok){
       pIcon.textContent = "✅";
       pText.textContent = "Documento digitalizado com sucesso!";
       pSub.textContent  = nomeArquivo;
@@ -2354,7 +2498,7 @@ async function quickUpload(files){
 })();
 
 /* ══ LOGS ══ */
-const LOG_COLORS={LOGIN:"b-blue",LOGOUT:"b-slate",UPLOAD:"b-green",DOWNLOAD:"b-teal",DELETE:"b-rose",CREATE_FOLDER:"b-amber",INDEXAR:"b-violet"};
+const LOG_COLORS={LOGIN:"b-blue",LOGOUT:"b-slate",UPLOAD:"b-green",DOWNLOAD:"b-teal",DELETE:"b-rose",CREATE_FOLDER:"b-amber",INDEXAR:"b-violet",ADD_PAGES:"b-teal"};
 const LOGS={page:1,total:0,pages:1};
 let _logsTimer=null;
 
@@ -2397,7 +2541,7 @@ async function loadLogs(){
 async function loadLogsResumo(){
   try{
     const data=await fetch("/logs/resumo").then(r=>r.json());
-    const icoCores={LOGIN:"ico-blue",LOGOUT:"ico-slate",UPLOAD:"ico-green",DOWNLOAD:"ico-teal",DELETE:"ico-rose",CREATE_FOLDER:"ico-amber",INDEXAR:"ico-violet"};
+    const icoCores={LOGIN:"ico-blue",LOGOUT:"ico-slate",UPLOAD:"ico-green",DOWNLOAD:"ico-teal",DELETE:"ico-rose",CREATE_FOLDER:"ico-amber",INDEXAR:"ico-violet",ADD_PAGES:"ico-teal"};
     document.getElementById("logsStatGrid").innerHTML=Object.entries(data.por_acao).map(([k,v])=>`
       <div class="stat-card"><div class="stat-ico ${icoCores[k]||"ico-slate"}">${v.icon}</div>
       <div><div class="stat-num">${v.count}</div><div class="stat-lbl">${v.label}</div></div></div>`).join("");

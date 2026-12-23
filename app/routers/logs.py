@@ -18,6 +18,7 @@ META_ACAO = {
     "DELETE":        {"icon": "🗑",  "label": "Exclusão",         "color": "rose"},
     "CREATE_FOLDER": {"icon": "📁", "label": "Nova pasta",       "color": "amber"},
     "INDEXAR":       {"icon": "⊛",  "label": "Indexação",        "color": "violet"},
+    "ADD_PAGES":     {"icon": "📑", "label": "Páginas adicionadas", "color": "teal"},
 }
 
 
